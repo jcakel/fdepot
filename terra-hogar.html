@@ -22,6 +22,10 @@
         
         .product-card { transition: all 0.3s cubic-bezier(0.4,0,0.2,1); }
         .product-card:hover { transform: translateY(-6px); box-shadow: 0 15px 20px -5px rgb(0 0 0 / 0.1); }
+        .gallery-thumb { border: 2px solid transparent; transition: border-color .15s, opacity .15s; }
+        .gallery-thumb.active { border-color: #2563eb; opacity: 1; }
+        .gallery-thumb:not(.active) { opacity: .78; }
+        .gallery-thumb:hover { opacity: 1; }
     </style>
 </head>
 <body class="bg-zinc-50">
@@ -97,9 +101,15 @@
             </button>
         </div>
 
-        <!-- Foto abajo -->
+        <!-- Fotografía principal: siempre Imagen_URL (palmeta sola) -->
         <div class="bg-zinc-100 w-full aspect-square">
-            <img id="modalImage" class="w-full h-full object-cover" alt="">
+            <img id="modalImage" class="w-full h-full object-contain" alt="Fotografía principal del producto">
+        </div>
+
+        <!-- Galería: fotografías adicionales y ambientadas -->
+        <div id="modalGallerySection" class="bg-white px-5 pt-4 pb-6">
+            <p class="text-xs font-semibold uppercase tracking-wide text-zinc-400 mb-3">Galería de imágenes</p>
+            <div id="modalGallery" class="flex gap-3 overflow-x-auto pb-2"></div>
         </div>
     </div>
 </div>
@@ -109,6 +119,7 @@
     const WHATSAPP_NUMBER = "56878786666";
 
     let allProducts = [];
+    let currentGalleryImages = [];
 
     tailwind.config = { content: [], theme: { extend: {} } };
 
@@ -280,12 +291,78 @@
         });
     }
 
+    // Obtiene las imágenes adicionales desde la lista y desde las columnas Imagen_2_URL...
+    // Elimina vacíos y duplicados, y nunca incluye la imagen principal en la galería.
+    function getAdditionalImages(product) {
+        const mainImage = String(product["Imagen_URL"] || "").trim();
+        const candidates = [];
+
+        const addUrls = (value) => {
+            if (!value) return;
+            String(value)
+                .split(/[\n\r,;]+/)
+                .map(url => url.trim().replace(/^["']|["']$/g, ""))
+                .filter(url => /^https?:\/\//i.test(url))
+                .forEach(url => candidates.push(url));
+        };
+
+        // La columna de lista puede contener varias URL separadas por saltos de línea.
+        addUrls(product["Imagenes_Adicionales"]);
+
+        // Lee las columnas individuales Imagen_2_URL hasta Imagen_38_URL.
+        Object.keys(product)
+            .filter(key => /^Imagen_\d+_URL$/i.test(key))
+            .sort((a, b) => {
+                const na = parseInt(a.match(/\d+/)[0], 10);
+                const nb = parseInt(b.match(/\d+/)[0], 10);
+                return na - nb;
+            })
+            .forEach(key => addUrls(product[key]));
+
+        const seen = new Set(mainImage ? [mainImage] : []);
+        return candidates.filter(url => {
+            if (seen.has(url)) return false;
+            seen.add(url);
+            return true;
+        });
+    }
+
+    function renderModalGallery(product) {
+        const section = document.getElementById("modalGallerySection");
+        const gallery = document.getElementById("modalGallery");
+        const mainImage = document.getElementById("modalImage");
+        currentGalleryImages = getAdditionalImages(product);
+        gallery.innerHTML = "";
+
+        if (!currentGalleryImages.length) {
+            section.classList.add("hidden");
+            return;
+        }
+
+        section.classList.remove("hidden");
+        currentGalleryImages.forEach((url, index) => {
+            const button = document.createElement("button");
+            button.type = "button";
+            button.className = "gallery-thumb shrink-0 w-20 h-20 rounded-xl overflow-hidden bg-zinc-100";
+            button.setAttribute("aria-label", `Ver fotografía ${index + 2}`);
+            button.innerHTML = `<img src="${url}" alt="Fotografía adicional ${index + 1}" class="w-full h-full object-cover">`;
+            button.addEventListener("click", () => {
+                mainImage.src = url;
+                gallery.querySelectorAll(".gallery-thumb").forEach(item => item.classList.remove("active"));
+                button.classList.add("active");
+            });
+            gallery.appendChild(button);
+        });
+    }
+
     function showModal(p) {
         const priceM2 = roundTo90(p["Precio_m2"]);
         const rendimiento = parseFloat(p["Rendimiento"] || p["Cajas_por_m2"] || p["Rendimiento_m2"] || 1);
         const priceCaja = Math.round(priceM2 * rendimiento);
 
-        document.getElementById("modalImage").src = p["Imagen_URL"] || "https://picsum.photos/600/600?text=Sin+foto";
+        const mainImage = p["Imagen_URL"] || "https://picsum.photos/600/600?text=Sin+foto";
+        document.getElementById("modalImage").src = mainImage;
+        renderModalGallery(p);
 
         document.getElementById("modalCategory").textContent = p["Categoria"] || "";
         document.getElementById("modalName").textContent = p["Nombre"] || "";
@@ -297,11 +374,15 @@
         const container = document.getElementById("modalCharacteristics");
         container.innerHTML = "";
 
-        const EXCLUDED_KEYS = ["Imagen_URL", "Producto_URL", "Fecha_scrape", "Precio_m2", "Precio_caja", "Precio_por_caja", "Precio"];
+        const EXCLUDED_KEYS = [
+            "Imagen_URL", "Imagenes_Adicionales", "Fotos_descargadas",
+            "Producto_URL", "Fecha_scrape", "Precio_m2", "Precio_caja",
+            "Precio_por_caja", "Precio"
+        ];
 
         Object.keys(p).forEach(key => {
             if (!p[key] || p[key] === "") return;
-            if (EXCLUDED_KEYS.includes(key)) return;
+            if (EXCLUDED_KEYS.includes(key) || /^Imagen_\d+_URL$/i.test(key)) return;
 
             let label = key.replace(/_/g, " ");
             const div = document.createElement("div");
@@ -332,4 +413,4 @@
     window.onload = loadData;
 </script>
 </body>
-</html>
+</html
